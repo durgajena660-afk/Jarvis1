@@ -3,5 +3,7 @@ manual/
 sdk/
 .gradle/
 local.properties
-*.keystore
+android-35/
+platform.zip
 *.apk
+*.keystore
