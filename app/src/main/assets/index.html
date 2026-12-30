@@ -490,6 +490,7 @@ cfg.vrate = parseFloat(localStorage.getItem('jvrate') || '1');
 cfg.vpitch = parseFloat(localStorage.getItem('jvpitch') || '1');
 cfg.vlang = localStorage.getItem('jvlang') || '';
 var busyTimer = null;
+var j2_lastReq = '';
 
 function j2_busy(v){
   busy = !!v;
@@ -499,11 +500,12 @@ function j2_busy(v){
     busyTimer = setTimeout(function(){
       if (!busy) return;
       busy = false;
+      j2_lastReq = '';
       setStatus('Ready, sir.');
       $('wave').classList.remove('on');
       flash('Jawab nahi aaya, phir try karo');
       if (micOn) listenAgain();
-    }, 45000);
+    }, 25000);
   }
 }
 function speak(text){
@@ -552,6 +554,7 @@ function askAI(text, img){
     generationConfig: {temperature: 0.8, maxOutputTokens: 1500}
   };
   var id = 'r' + (++reqN);
+  j2_lastReq = id;
   if (typeof Android !== 'undefined' && Android.askGemini){
     try { Android.askGemini(cfg.key, cfg.model, JSON.stringify(body), id); }
     catch(e){ j2_busy(false); botSay('Error: request nahi gayi - ' + e); }
@@ -579,6 +582,8 @@ function handleUser(text){
   askAI(text, null);
 }
 window.onGemini = function(id, ok, raw){
+  if (id && j2_lastReq && id !== j2_lastReq) return;
+  j2_lastReq = '';
   j2_busy(false);
   $('wave').classList.remove('on');
   var txt = '';
@@ -612,8 +617,16 @@ window.onTorch = function(on){
 function j2_norm(s){
   return String(s || '').toLowerCase().replace(/[?!.,]/g, ' ').replace(/\s+/g, ' ').trim();
 }
+function j2_clean(s){
+  s = ' ' + j2_norm(s) + ' ';
+  s = s.replace(/ (yes|ok|okay|haan|han) boss /g, ' ');
+  s = s.replace(/ (hello|hey|hi|hello there|suno) jarvis /g, ' ');
+  s = s.replace(/ jarvis /g, ' ');
+  s = s.replace(/ boss /g, ' ');
+  return s.replace(/\s+/g, ' ').trim();
+}
 function localCommand(text){
-  var low = j2_norm(text);
+  var low = j2_norm(j2_clean(text));
   var B = (typeof Android !== 'undefined') ? Android : null;
   var i;
 
@@ -716,7 +729,8 @@ function localCommand(text){
   }
 
   var m = low.match(/^(?:open|kholo|khol do|khol|chalu karo|start|launch)\s+(.+)$/);
-  if (!m) m = low.match(/^(.+?)\s+(?:kholo|khol do|khol|open karo|chalu karo|start karo|launch karo|chalao)$/);
+  if (m && /^(karo|kar do|do)$/.test((m[1] || '').trim())) m = null;
+  if (!m) m = low.match(/^(.+?)\s+(?:kholo|khol do|khol|khol karo|kholna|open karo|open|chalu karo|chalu kar do|start karo|launch karo|chalao|chala do|chala)$/);
   if (m){
     var app = (m[1] || m[2] || '').replace(/\s*(app|application|ko)\s*$/g, '').replace(/^(app|application)\s+/g, '').trim();
     if (app && app.length > 1){
@@ -945,4 +959,61 @@ function openMood(){
 $('btnMood').onclick = openMood;
 $('mClose').onclick = function(){ $('moodSheet').classList.add('hidden'); };
 j2_setMood(localStorage.getItem('jmood') || 'normal', false);
+
+/* ---- Wake word + busy + mic fix ---- */
+function handleUser(text){
+  text = String(text || '').trim();
+  text = j2_clean(text) || text;
+  if (busy){
+    var bl = j2_norm(text);
+    if (/^(stop|chup|ruko|band ho jao|band hoja|band ho ja|close karo|exit karo|quit karo|shutdown|jarvis band)/.test(bl)){
+      j2_busy(false);
+      j2_lastReq = '';
+      if (typeof Android !== 'undefined' && Android.stopSpeak) Android.stopSpeak();
+    } else {
+      flash('Ek second boss, pichla jawab aa raha hai...');
+      return;
+    }
+  }
+  var now = Date.now();
+  if (text && text.toLowerCase() === lastSent && now - lastSentAt < 1500) return;
+  lastSent = text.toLowerCase();
+  lastSentAt = now;
+  var img = pendingImg;
+  clearImg();
+  if (!text && !img) return;
+  addMsg('You', text || 'Ye photo dekho aur batao isme kya hai.', 'user');
+  if (img){
+    askAI(text || 'Is photo ko dekho aur detail me batao isme kya hai. Hinglish me jawab do.', img);
+    return;
+  }
+  if (localCommand(text)) return;
+  if (!cfg.key){
+    botSay('Boss, pehle settings me Gemini API key daalo. Phir main puri tarah kaam karunga.');
+    openSettings();
+    return;
+  }
+  askAI(text, null);
+}
+window.onSpeech = function(text){
+  text = String(text || '').trim();
+  if (!text) return;
+  var low = j2_norm(text);
+  var now = Date.now();
+  if (low === lastHeard && now - lastHeardAt < 2500) return;
+  lastHeard = low;
+  lastHeardAt = now;
+  var wake = j2_norm(cfg.wake || '');
+  var hasWake = (wake && low.indexOf(wake) >= 0) || /\bjarvis\b/.test(low) || /\byes boss\b/.test(low);
+  var clean = j2_clean(text);
+  if (!clean){
+    if (hasWake){
+      addMsg('You', text, 'user');
+      botSay('Yes boss, boliye.');
+    }
+    return;
+  }
+  handleUser(clean);
+};
+if (typeof Android !== 'undefined' && Android.getVoices) j2_applyBridge();
 </script>

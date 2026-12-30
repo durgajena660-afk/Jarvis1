@@ -327,7 +327,12 @@ public class MainActivity extends Activity {
     private class Bridge {
         @JavascriptInterface
         public void speak(final String text) {
-            if (text == null || text.trim().length() == 0 || !ttsReady) return;
+            if (text == null || text.trim().length() == 0) return;
+            if (!ttsReady) {
+                js("window.onSpeaking && onSpeaking(false)");
+                js("window.onTtsDone && onTtsDone()");
+                return;
+            }
             tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "jarvis");
         }
 
@@ -512,7 +517,17 @@ public class MainActivity extends Activity {
         public void openApp(final String name) {
             runOnUiThread(new Runnable() {
                 public void run() {
-                    String n = name.toLowerCase().trim();
+                    String n = name == null ? "" : name.toLowerCase().trim();
+                    n = n.replaceAll("\\b(yes|ok|okay|haan|han)\\s+boss\\b", " ")
+                         .replaceAll("\\b(hello|hey|hi)\\s+jarvis\\b", " ")
+                         .replaceAll("\\bjarvis\\b", " ")
+                         .replaceAll("\\bboss\\b", " ")
+                         .replaceAll("\\b(kholo|khol|kholna|open|chalu|start|launch|chalao|chala|karo|kar|do)\\b", " ")
+                         .replaceAll("\\s+", " ").trim();
+                    if (n.length() == 0) {
+                        js("window.onAppResult && onAppResult(" + JSONObject.quote(String.valueOf(name)) + ",false)");
+                        return;
+                    }
                     if (n.contains("photo")) n = "camera";
                     boolean ok = false;
                     try {
@@ -523,7 +538,7 @@ public class MainActivity extends Activity {
                         for (ResolveInfo ri : list) {
                             String label = String.valueOf(ri.loadLabel(getPackageManager())).toLowerCase();
                             String pn = ri.activityInfo.packageName.toLowerCase();
-                            if (label.equals(n) || label.contains(n) || pn.contains(n)) {
+                            if (label.equals(n) || label.contains(n) || pn.contains(n) || (n.length() > 2 && n.contains(label))) {
                                 bestPkg = ri.activityInfo.packageName;
                                 if (label.equals(n)) break;
                             }
@@ -662,8 +677,8 @@ public class MainActivity extends Activity {
                         URL u = new URL("https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent?key=" + key);
                         c = (HttpURLConnection) u.openConnection();
                         c.setRequestMethod("POST");
-                        c.setConnectTimeout(20000);
-                        c.setReadTimeout(60000);
+                        c.setConnectTimeout(12000);
+                        c.setReadTimeout(25000);
                         c.setDoOutput(true);
                         c.setRequestProperty("Content-Type", "application/json");
                         OutputStream os = c.getOutputStream();
