@@ -50,11 +50,15 @@ public class MainActivity extends Activity {
     private SpeechRecognizer sr;
     private TextToSpeech tts;
     private boolean ttsReady = false;
-    private boolean listening = false;
-    private boolean srBusy = false;
+    private boolean wantListen = false;
+    private boolean sessionActive = false;
     private final Handler h = new Handler(Looper.getMainLooper());
     private static final int REQ_PERM = 11;
     private static final int REQ_IMG = 22;
+
+    private final Runnable retry = new Runnable() {
+        public void run() { if (wantListen && !sessionActive) startRec(); }
+    };
 
     @Override
     protected void onCreate(Bundle b) {
@@ -77,13 +81,38 @@ public class MainActivity extends Activity {
         web.loadUrl("file:///android_asset/index.html");
 
         initTts();
-        initSpeech();
+        ensureRecognizer();
         createChannel();
+        askMicIfNeeded();
+    }
 
+    private boolean hasMic() {
+        return checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    private void askMicIfNeeded() {
+        if (hasMic()) return;
         if (Build.VERSION.SDK_INT >= 33) {
             requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS}, REQ_PERM);
         } else {
             requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQ_PERM);
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int req, String[] perms, int[] res) {
+        super.onRequestPermissionsResult(req, perms, res);
+        if (req == REQ_PERM) {
+            if (hasMic()) {
+                if (wantListen) {
+                    sessionActive = false;
+                    h.removeCallbacks(retry);
+                    h.postDelayed(retry, 300);
+                }
+            } else {
+                wantListen = false;
+                js("window.onSpeechError && onSpeechError('Mic permission chahiye. Phone settings se allow karo.')");
+            }
         }
     }
 
@@ -99,8 +128,13 @@ public class MainActivity extends Activity {
         tts = new TextToSpeech(this, new TextToSpeech.OnInitListener() {
             public void onInit(int status) {
                 if (status == TextToSpeech.SUCCESS) {
-                    tts.setLanguage(new Locale("en", "IN"));
-                    tts.setSpeechRate(0.98f);
+                    try {
+                        int r = tts.setLanguage(new Locale("en", "IN"));
+                        if (r == TextToSpeech.LANG_MISSING_DATA || r == TextToSpeech.LANG_NOT_SUPPORTED) {
+                            tts.setLanguage(Locale.US);
+                        }
+                        tts.setSpeechRate(0.98f);
+                    } catch (Exception e) {}
                     tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
                         public void onStart(String id) { js("window.onSpeaking && onSpeaking(true)"); }
                         public void onDone(String id) { js("window.onSpeaking && onSpeaking(false)"); js("window.onTtsDone && onTtsDone()"); }
@@ -112,40 +146,75 @@ public class MainActivity extends Activity {
         });
     }
 
-    private void initSpeech() {
+    private void ensureRecognizer() {
+        if (sr != null) return;
         if (!SpeechRecognizer.isRecognitionAvailable(this)) return;
         sr = SpeechRecognizer.createSpeechRecognizer(this);
         sr.setRecognitionListener(new RecognitionListener() {
-            public void onReadyForSpeech(Bundle p) {}
+            public void onReadyForSpeech(Bundle p) {
+                js("window.onSpeechError && onSpeechError('')");
+            }
             public void onBeginningOfSpeech() {}
             public void onRmsChanged(float r) {}
             public void onBufferReceived(byte[] b) {}
             public void onEndOfSpeech() {}
             public void onError(int e) {
-                srBusy = false;
-                if (!listening) return;
+                sessionActive = false;
+                if (!wantListen) return;
                 if (e == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
-                    listening = false;
+                    wantListen = false;
                     js("window.onSpeechError && onSpeechError('Mic permission nahi mila')");
                     return;
                 }
-                h.postDelayed(new Runnable() { public void run() { if (listening && !srBusy) startRec(); } }, 500);
+                if (e == SpeechRecognizer.ERROR_CLIENT || e == SpeechRecognizer.ERROR_RECOGNIZER_BUSY) {
+                    resetRecognizer();
+                    h.removeCallbacks(retry);
+                    h.postDelayed(retry, 1200);
+                    return;
+                }
+                if (e == SpeechRecognizer.ERROR_AUDIO) {
+                    js("window.onSpeechError && onSpeechError('Mic audio error, phir try karo')");
+                }
+                h.removeCallbacks(retry);
+                h.postDelayed(retry, 600);
             }
             public void onResults(Bundle r) {
-                srBusy = false;
+                sessionActive = false;
                 ArrayList<String> list = r.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
                 String t = (list != null && list.size() > 0) ? list.get(0) : "";
                 if (t != null && t.length() > 0) js("window.onSpeech && onSpeech(" + JSONObject.quote(t) + ")");
-                if (listening) h.postDelayed(new Runnable() { public void run() { if (listening && !srBusy) startRec(); } }, 350);
+                if (wantListen) {
+                    h.removeCallbacks(retry);
+                    h.postDelayed(retry, 350);
+                }
             }
             public void onPartialResults(Bundle b) {}
             public void onEvent(int e, Bundle b) {}
         });
     }
 
+    private void resetRecognizer() {
+        sessionActive = false;
+        if (sr != null) {
+            try { sr.cancel(); } catch (Exception e) {}
+            try { sr.destroy(); } catch (Exception e) {}
+            sr = null;
+        }
+        ensureRecognizer();
+    }
+
     private void startRec() {
-        if (sr == null || srBusy) return;
-        srBusy = true;
+        if (!wantListen || sessionActive) return;
+        if (!hasMic()) {
+            askMicIfNeeded();
+            return;
+        }
+        ensureRecognizer();
+        if (sr == null) {
+            wantListen = false;
+            js("window.onSpeechError && onSpeechError('Phone me speech service nahi mili. Google app install/update karo.')");
+            return;
+        }
         Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
         i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
         i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-IN");
@@ -153,7 +222,15 @@ public class MainActivity extends Activity {
         i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false);
         i.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
         i.putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, getPackageName());
-        try { sr.startListening(i); } catch (Exception e) { srBusy = false; }
+        i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1500L);
+        i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1500L);
+        sessionActive = true;
+        try { sr.startListening(i); }
+        catch (Exception e) {
+            sessionActive = false;
+            h.removeCallbacks(retry);
+            h.postDelayed(retry, 1000);
+        }
     }
 
     private void createChannel() {
@@ -193,19 +270,21 @@ public class MainActivity extends Activity {
         public void startListening() {
             runOnUiThread(new Runnable() {
                 public void run() {
-                    if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-                        requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQ_PERM);
-                        js("window.onSpeechError && onSpeechError('Mic permission do')");
+                    wantListen = true;
+                    if (!hasMic()) {
+                        askMicIfNeeded();
                         return;
                     }
+                    ensureRecognizer();
                     if (sr == null) {
-                        js("window.onSpeechError && onSpeechError('Is phone me speech recognizer nahi hai')");
+                        wantListen = false;
+                        js("window.onSpeechError && onSpeechError('Phone me speech service nahi mili. Google app install/update karo.')");
                         return;
                     }
-                    listening = true;
-                    srBusy = false;
+                    sessionActive = false;
+                    h.removeCallbacks(retry);
                     try { sr.cancel(); } catch (Exception e) {}
-                    h.postDelayed(new Runnable() { public void run() { if (listening && !srBusy) startRec(); } }, 250);
+                    h.postDelayed(retry, 300);
                 }
             });
         }
@@ -214,8 +293,9 @@ public class MainActivity extends Activity {
         public void stopListening() {
             runOnUiThread(new Runnable() {
                 public void run() {
-                    listening = false;
-                    srBusy = false;
+                    wantListen = false;
+                    sessionActive = false;
+                    h.removeCallbacks(retry);
                     if (sr != null) { try { sr.cancel(); } catch (Exception e) {} }
                 }
             });
@@ -397,6 +477,8 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        wantListen = false;
+        h.removeCallbacks(retry);
         try { if (tts != null) { tts.stop(); tts.shutdown(); } } catch (Exception e) {}
         try { if (sr != null) sr.destroy(); } catch (Exception e) {}
         try { if (web != null) web.destroy(); } catch (Exception e) {}

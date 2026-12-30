@@ -358,7 +358,6 @@ function setMic(on){
 $('btnMic').onclick = function(){
   if (micOn){ setMic(false); return; }
   setMic(true);
-  if (cfg.voice && Android.speak) Android.speak('Yes boss, boliye.');
 };
 window.onSpeech = function(text){
   text = String(text || '').trim();
