@@ -53,6 +53,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 
 public class MainActivity extends Activity {
 
@@ -159,7 +160,7 @@ public class MainActivity extends Activity {
         JSONArray arr = new JSONArray();
         try {
             if (ttsReady) {
-                List<Voice> vs = tts.getVoices();
+                Set<Voice> vs = tts.getVoices();
                 if (vs != null) {
                     for (Voice v : vs) {
                         try {
@@ -204,7 +205,7 @@ public class MainActivity extends Activity {
             }
             String vn = prefs.getString("vname", "");
             if (vn != null && vn.length() > 0) {
-                List<Voice> vs = tts.getVoices();
+                Set<Voice> vs = tts.getVoices();
                 if (vs != null) {
                     for (Voice v : vs) {
                         if (v.getName().equals(vn)) {
