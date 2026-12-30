@@ -483,3 +483,466 @@ addMsg('JARVIS', 'JARVIS online. Ready, sir. Mic dabao aur bolo — ya settings 
 </script>
 </body>
 </html>
+<script>
+/* JARVIS patch 2: phone control, close app, voice settings, busy fix */
+cfg.vname = localStorage.getItem('jvname') || '';
+cfg.vrate = parseFloat(localStorage.getItem('jvrate') || '1');
+cfg.vpitch = parseFloat(localStorage.getItem('jvpitch') || '1');
+cfg.vlang = localStorage.getItem('jvlang') || '';
+var busyTimer = null;
+
+function j2_busy(v){
+  busy = !!v;
+  clearTimeout(busyTimer);
+  busyTimer = null;
+  if (v){
+    busyTimer = setTimeout(function(){
+      if (!busy) return;
+      busy = false;
+      setStatus('Ready, sir.');
+      $('wave').classList.remove('on');
+      flash('Jawab nahi aaya, phir try karo');
+      if (micOn) listenAgain();
+    }, 45000);
+  }
+}
+function speak(text){
+  if (!cfg.voice) return;
+  var t = String(text).replace(/```[\s\S]*?```/g, ' code block ').replace(/[*#`_>]/g, '').replace(/https?:\/\/\S+/g, ' link ');
+  t = t.replace(/\s+/g, ' ').trim().slice(0, 900);
+  if (t && typeof Android !== 'undefined' && Android.speak) Android.speak(t);
+}
+var ttsDone = false, ttsFallback = null;
+function botSay(text){
+  addMsg('JARVIS', text, 'bot');
+  setStatus('Bol raha hoon...');
+  if (typeof Android !== 'undefined' && Android.stopListening) Android.stopListening();
+  notify(text);
+  var after = function(){
+    clearTimeout(ttsFallback);
+    ttsFallback = null;
+    if (micOn && cfg.auto) listenAgain();
+    else { setStatus('Ready, sir.'); $('wave').classList.remove('on'); }
+  };
+  if (cfg.voice && typeof Android !== 'undefined' && Android.speak){
+    ttsDone = false;
+    ttsFallback = setTimeout(function(){ if (!ttsDone){ ttsDone = true; after(); } }, 8000);
+    window._afterSpeech = function(){ if (!ttsDone){ ttsDone = true; after(); } };
+    speak(text);
+  } else {
+    setTimeout(after, 250);
+  }
+}
+function askAI(text, img){
+  if (!cfg.key){
+    botSay('Boss, pehle settings me Gemini API key daalo. Phir main puri tarah kaam karunga.');
+    openSettings();
+    return;
+  }
+  setStatus('Soch raha hoon...');
+  j2_busy(true);
+  $('wave').classList.add('on');
+  var parts = [{text: text}];
+  if (img) parts.push({inline_data:{mime_type: img.mime, data: img.data}});
+  var contents = history.slice(-12).concat([{role:'user', parts: parts}]);
+  history.push({role:'user', parts:[{text: text}]});
+  var body = {
+    system_instruction: {parts:[{text: j2_sys()}]},
+    contents: contents,
+    generationConfig: {temperature: 0.8, maxOutputTokens: 1500}
+  };
+  var id = 'r' + (++reqN);
+  if (typeof Android !== 'undefined' && Android.askGemini){
+    try { Android.askGemini(cfg.key, cfg.model, JSON.stringify(body), id); }
+    catch(e){ j2_busy(false); botSay('Error: request nahi gayi - ' + e); }
+  } else {
+    j2_busy(false);
+    botSay('App bridge nahi mila.');
+  }
+}
+function handleUser(text){
+  text = String(text || '').trim();
+  if (busy){ flash('Ek second boss, pichla jawab aa raha hai...'); return; }
+  var now = Date.now();
+  if (text && text.toLowerCase() === lastSent && now - lastSentAt < 1500) return;
+  lastSent = text.toLowerCase();
+  lastSentAt = now;
+  var img = pendingImg;
+  clearImg();
+  if (!text && !img) return;
+  addMsg('You', text || 'Ye photo dekho aur batao isme kya hai.', 'user');
+  if (img){
+    askAI(text || 'Is photo ko dekho aur detail me batao isme kya hai. Hinglish me jawab do.', img);
+    return;
+  }
+  if (localCommand(text)) return;
+  askAI(text, null);
+}
+window.onGemini = function(id, ok, raw){
+  j2_busy(false);
+  $('wave').classList.remove('on');
+  var txt = '';
+  try {
+    var j = JSON.parse(raw);
+    if (ok && j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts){
+      txt = j.candidates[0].content.parts.map(function(p){ return p.text || ''; }).join('').trim();
+    }
+    if (!txt){
+      var msg = (j.error && j.error.message) ? j.error.message : 'koi jawab nahi mila';
+      if (/API key not valid|API_KEY_INVALID/i.test(msg)) msg = 'API key galat hai. Settings me sahi key daalo.';
+      else if (/quota|rate limit/i.test(msg)) msg = 'Limit puri ho gayi, thodi der baad try karo.';
+      else if (/not found|NOT_FOUND/i.test(msg)) msg = 'Model nahi mila. Settings me model gemini-2.0-flash karke dekho. (' + msg + ')';
+      else if (/network|timeout|Unable to resolve|failed to connect/i.test(msg)) msg = 'Internet problem lag rahi hai. Net check karo. (' + msg + ')';
+      txt = 'Error: ' + msg;
+    }
+  } catch(e){ txt = 'Error: jawab padh nahi paya.'; }
+  var j2mm = txt.match(/\[MOOD:\s*([a-zA-Z]+)\s*\]/);
+  if (j2mm){
+    var j2m = j2mm[1].toLowerCase();
+    txt = txt.replace(/\[MOOD:\s*[a-zA-Z]+\s*\]/ig, '').replace(/^\s+/, '');
+    if (J2_MOODS && J2_MOODS[j2m]) j2_setMood(j2m, true);
+  }
+  history.push({role:'model', parts:[{text: txt}]});
+  if (history.length > 16) history = history.slice(-16);
+  botSay(txt);
+};
+window.onTorch = function(on){
+  if (!on) flash('Torch on nahi hua (camera kisi app me khula ho sakta hai)');
+};
+function j2_norm(s){
+  return String(s || '').toLowerCase().replace(/[?!.,]/g, ' ').replace(/\s+/g, ' ').trim();
+}
+function localCommand(text){
+  var low = j2_norm(text);
+  var B = (typeof Android !== 'undefined') ? Android : null;
+  var i;
+
+  if (/(kisne banaya|kisne bnaya|durga ne banaya|durga ne bnaya|tujhe kisne|tumhe kisne|tumhe kaun|tujhe kaun|who (made|created) you|your creator|tumhara creator|about durga|durga ke bare|durga kaun|durga kon|creator kaun|creator kon)/.test(low)){
+    botSay('Mujhe Durga ne banaya hai boss. Main unhi ka banaya hua JARVIS hoon.');
+    return true;
+  }
+  var mw = j2_moodWord(low);
+  if (mw && (/\bmood\b|\bmode\b/.test(low) || /^(danger|khatra|khatre|red alert|lal mood|laal mood)\b/.test(low))){
+    j2_setMood(mw, true);
+    botSay(J2_MOODS[mw].say);
+    return true;
+  }
+  if (/(mood kholo|mood dikhao|open mood|mood badlo|mood change|mood settings|mood open|moods)/.test(low)){
+    openMood();
+    botSay('Mood chuno boss.');
+    return true;
+  }
+
+  if (/^(stop|chup|chup raho|ruko|shant|shant ho|bas karo|speak stop|chup karo)/.test(low)){
+    if (B){ if (B.stopSpeak) B.stopSpeak(); if (B.stopListening) B.stopListening(); }
+    micOn = false;
+    $('btnMic') && $('btnMic').classList.remove('on');
+    $('wave') && $('wave').classList.remove('on');
+    setStatus('Ready, sir.');
+    return true;
+  }
+
+  if (/(band ho jao|band hoja|band ho ja|app band|close karo|close ho ja|exit karo|quit karo|so jao|good ?bye|good night|shutdown|jarvis band)/.test(low)){
+    if (B && B.stopListening) B.stopListening();
+    micOn = false;
+    addMsg('JARVIS', 'Theek hai boss, main band ho raha hoon. Good night!', 'bot');
+    speak('Theek hai boss, good night');
+    setTimeout(function(){ if (B && B.closeApp) B.closeApp(); }, 1300);
+    return true;
+  }
+
+  if (/(torch|flash ?light|batti|light on|light off|light band|light jalao|light bujhao)/.test(low)){
+    var off = /(off|band|bujha|bujhao)/.test(low);
+    if (B && B.torch) B.torch(!off);
+    botSay(off ? 'Torch band kar diya boss.' : 'Torch on kar diya boss.');
+    return true;
+  }
+
+  if (/(volume|awaaz|aawaz|sound)/.test(low) && !/(setting|kholo|khol do)/.test(low)){
+    var act = '';
+    if (/(mute|band|off|zero)/.test(low)) act = 'mute';
+    else if (/(full|max|pura|100)/.test(low)) act = 'max';
+    else if (/(up|badhao|badha|tez|zyada|increase|ooncha|unche)/.test(low)) act = 'up';
+    else if (/(down|kam|ghata|decrease|slow)/.test(low)) act = 'down';
+    if (act && B && B.volume){
+      B.volume(act);
+      botSay({up:'Awaaz badha di boss.', down:'Awaaz kam kar di boss.', mute:'Awaaz mute kar di boss.', max:'Awaaz full kar di boss.'}[act]);
+      return true;
+    }
+  }
+
+  if (/(setting|settings)/.test(low) && /(open|khol|kholo|khol do|kholna|jao|chalu)/.test(low)){
+    var which = 'main';
+    if (/wifi|wi-?fi/.test(low)) which = 'wifi';
+    else if (/bluetooth/.test(low)) which = 'bluetooth';
+    else if (/display|brightness|screen/.test(low)) which = 'display';
+    else if (/sound|awaaz|volume/.test(low)) which = 'sound';
+    else if (/battery/.test(low)) which = 'battery';
+    if (B && B.openSettings) B.openSettings(which);
+    botSay('Settings khol raha hoon boss.');
+    return true;
+  }
+
+  var mc = low.match(/^(?:call|dial|phone karo|phone lagao|phone milao|call karo)\s+(.+)$/);
+  if (!mc && /phone (karo|lagao|milao)/.test(low)) mc = [low, (text.match(/[0-9][0-9\s+-]{4,}/) || [''])[0]];
+  if (mc){
+    var num = mc[1].replace(/[^0-9+]/g, '');
+    if (num.length >= 5 && B && B.call){
+      B.call(num);
+      botSay('Dial kar raha hoon boss.');
+    } else {
+      botSay('Boss, number bolo ya phone app kholo.');
+    }
+    return true;
+  }
+
+  var ms = low.match(/^(?:sms|message|text)\s+(?:bhejo|karo|send|kro)?\s*(\+?\d[\d\s+-]{5,})?\s*(.*)$/);
+  if (ms && /^(sms|message|text)\b/.test(low)){
+    var mnum = (ms[1] || '').replace(/[^0-9+]/g, '');
+    var mbody = (ms[2] || '').trim();
+    if (mnum.length >= 5 && B && B.sms){
+      B.sms(mnum, mbody);
+      botSay('Message bhejne ke liye khol raha hoon boss.');
+    } else {
+      botSay('Aise bolo boss: message 9876543210 ko hello.');
+    }
+    return true;
+  }
+
+  if (/^(vibrate|vibration|phone hila)/.test(low)){
+    if (B && B.vibrate) B.vibrate(600);
+    botSay('Vibrate kar diya boss.');
+    return true;
+  }
+
+  var m = low.match(/^(?:open|kholo|khol do|khol|chalu karo|start|launch)\s+(.+)$/);
+  if (!m) m = low.match(/^(.+?)\s+(?:kholo|khol do|khol|open karo|chalu karo|start karo|launch karo|chalao)$/);
+  if (m){
+    var app = (m[1] || m[2] || '').replace(/\s*(app|application|ko)\s*$/g, '').replace(/^(app|application)\s+/g, '').trim();
+    if (app && app.length > 1){
+      botSay('Theek hai boss, ' + app + ' khol raha hoon.');
+      setStatus('Opening ' + app + '...');
+      if (B && B.openApp) B.openApp(app);
+      return true;
+    }
+  }
+
+  if (/(time|samay|kitne baje)/.test(low)){
+    var info = getInfoObj();
+    botSay('Boss, abhi ' + new Date().toLocaleTimeString() + ' baje hain. Battery ' + (info.battery || 'pata nahi') + ' hai.');
+    return true;
+  }
+  if (/battery|charge/.test(low)){
+    var info2 = getInfoObj();
+    botSay('Boss, battery ' + (info2.battery || 'pata nahi') + ' hai.');
+    return true;
+  }
+  if (/mera phone|phone info|screen info|screen ki jankari|screen ki puri jankari|device info/.test(low)){
+    var info3 = getInfoObj();
+    botSay('Boss, phone: ' + (info3.model||'?') + ', Android ' + (info3.android||'?') + ', screen ' + (info3.screen||'?') + ', battery ' + (info3.battery||'?') + ', network ' + (info3.network||'?') + '.');
+    return true;
+  }
+  if (/^(search|google|dhundo)\s+(.+)$/.test(low)){
+    var q = text.replace(/^(search|google|dhundo)\s+/i, '');
+    botSay('Google pe search kar raha hoon: ' + q);
+    if (B && B.openUrl) B.openUrl('https://www.google.com/search?q=' + encodeURIComponent(q));
+    return true;
+  }
+  return false;
+}
+function sendText(){
+  var v = $('txt').value.trim();
+  if (!v && !pendingImg) return;
+  $('txt').value = '';
+  if (typeof Android !== 'undefined' && Android.stopSpeak) Android.stopSpeak();
+  handleUser(v);
+}
+$('btnSend').onclick = sendText;
+$('txt').onkeydown = function(e){ if (e.key === 'Enter' || e.keyCode === 13) sendText(); };
+
+/* ---- Voice settings sheet ---- */
+var hb = document.querySelector('.hbtns');
+if (hb && !$('btnVoice')){
+  var vbtn = document.createElement('button');
+  vbtn.id = 'btnVoice';
+  vbtn.textContent = '🗣';
+  hb.insertBefore(vbtn, $('btnSettings'));
+}
+var vcss = document.createElement('style');
+vcss.textContent = '#voiceSheet select{background:#020617;border:1px solid rgba(34,211,238,.3);color:#e0f2fe;border-radius:10px;padding:10px;font-size:13px;max-width:100%}#voiceSheet input[type=range]{width:100%;padding:0}#voiceSheet .row2{flex-direction:row;justify-content:space-between;align-items:center;font-size:13px;color:#dbeafe}#btnVoice{color:#fde68a !important;border-color:rgba(253,230,138,.35) !important}';
+document.head.appendChild(vcss);
+var vsheet = document.createElement('div');
+vsheet.id = 'voiceSheet';
+vsheet.className = 'modal hidden';
+vsheet.innerHTML = '<div class="sheet">'
+ + '<h2>🗣 VOICE SETTINGS</h2>'
+ + '<label>Awaaz chuno (TTS voice)<select id="vVoice"><option value="">Default (best available)</option></select></label>'
+ + '<small>Phone me jo voices hain wo list me aati hain. Hindi voice ke liye Google TTS me Hindi pack install karo.</small>'
+ + '<label class="row2"><span>Speed: <b id="vRateV">1.00</b></span></label>'
+ + '<input id="vRate" type="range" min="0.5" max="1.5" step="0.05" value="1">'
+ + '<label class="row2"><span>Pitch (patli/moti awaaz): <b id="vPitchV">1.00</b></span></label>'
+ + '<input id="vPitch" type="range" min="0.5" max="1.8" step="0.05" value="1">'
+ + '<label>Language tag (optional, jaise hi-IN ya en-IN)<input id="vLang" placeholder="hi-IN"></label>'
+ + '<button id="vTest">🔊 Test awaaz sunao</button>'
+ + '<button id="vSave" class="primary">Voice save karo</button>'
+ + '<button id="vClose">Band karo</button>'
+ + '</div>';
+$('app').appendChild(vsheet);
+
+function j2_loadVoices(){
+  var sel = $('vVoice');
+  if (!sel) return;
+  sel.innerHTML = '<option value="">Default (best available)</option>';
+  var list = [];
+  try {
+    if (typeof Android !== 'undefined' && Android.getVoices) list = JSON.parse(Android.getVoices() || '[]');
+  } catch(e){ list = []; }
+  for (var k = 0; k < list.length; k++){
+    var o = document.createElement('option');
+    o.value = list[k].name;
+    o.textContent = list[k].label || list[k].name;
+    sel.appendChild(o);
+  }
+  sel.value = cfg.vname || '';
+  if (sel.value !== (cfg.vname || '')) sel.value = '';
+}
+function j2_voiceUI(){
+  $('vVoice').value = cfg.vname || '';
+  if ($('vVoice').value !== (cfg.vname || '')) $('vVoice').value = '';
+  $('vRate').value = cfg.vrate || 1;
+  $('vPitch').value = cfg.vpitch || 1;
+  $('vRateV').textContent = Number($('vRate').value).toFixed(2);
+  $('vPitchV').textContent = Number($('vPitch').value).toFixed(2);
+  $('vLang').value = cfg.vlang || '';
+}
+function openVoice(){
+  j2_loadVoices();
+  j2_voiceUI();
+  $('voiceSheet').classList.remove('hidden');
+}
+function j2_applyBridge(){
+  if (typeof Android !== 'undefined' && Android.setVoice){
+    Android.setVoice(cfg.vname || '', cfg.vrate || 1, cfg.vpitch || 1, cfg.vlang || '');
+  }
+}
+$('btnVoice').onclick = openVoice;
+$('vClose').onclick = function(){ $('voiceSheet').classList.add('hidden'); };
+$('vRate').oninput = function(){ $('vRateV').textContent = Number(this.value).toFixed(2); };
+$('vPitch').oninput = function(){ $('vPitchV').textContent = Number(this.value).toFixed(2); };
+$('vTest').onclick = function(){
+  cfg.vname = $('vVoice').value;
+  cfg.vrate = parseFloat($('vRate').value) || 1;
+  cfg.vpitch = parseFloat($('vPitch').value) || 1;
+  cfg.vlang = $('vLang').value.trim();
+  j2_applyBridge();
+  setTimeout(function(){
+    if (typeof Android !== 'undefined' && Android.speak) Android.speak('Namaste boss, main JARVIS hoon. Ye meri nayi awaaz hai.');
+  }, 400);
+};
+$('vSave').onclick = function(){
+  cfg.vname = $('vVoice').value;
+  cfg.vrate = parseFloat($('vRate').value) || 1;
+  cfg.vpitch = parseFloat($('vPitch').value) || 1;
+  cfg.vlang = $('vLang').value.trim();
+  localStorage.setItem('jvname', cfg.vname);
+  localStorage.setItem('jvrate', String(cfg.vrate));
+  localStorage.setItem('jvpitch', String(cfg.vpitch));
+  localStorage.setItem('jvlang', cfg.vlang);
+  j2_applyBridge();
+  $('voiceSheet').classList.add('hidden');
+  flash('Voice save ho gayi boss');
+};
+if (typeof Android !== 'undefined' && Android.getVoices) j2_applyBridge();
+
+/* ---- Creator + Mood system ---- */
+var J2_MOODS = {
+  normal:   {name:'Normal',   emoji:'🤖', say:'Normal mood me aa gaya boss.', c1:'#0b1b33', c2:'#05070d', f:''},
+  danger:   {name:'Danger',   emoji:'☠️', say:'Danger mood on boss! Khatra alert.', c1:'#450606', c2:'#0a0202', f:'hue-rotate(-165deg) saturate(1.7) contrast(1.08)'},
+  angry:    {name:'Angry',    emoji:'😡', say:'Gussa mood on boss! Ab bach ke raho.', c1:'#3a0a00', c2:'#0a0300', f:'hue-rotate(-150deg) saturate(1.5) contrast(1.05)'},
+  happy:    {name:'Happy',    emoji:'😄', say:'Happy mood on boss! Aaj masti karte hain.', c1:'#2c2a05', c2:'#080801', f:'hue-rotate(-125deg) saturate(1.4)'},
+  sad:      {name:'Sad',      emoji:'😢', say:'Sad mood on boss. Koi baat nahi, main hoon na.', c1:'#0a1224', c2:'#05070d', f:'hue-rotate(30deg) grayscale(.45) brightness(.9)'},
+  romantic: {name:'Romantic', emoji:'🥰', say:'Romantic mood on boss! Dil garden garden.', c1:'#2a0722', c2:'#08020a', f:'hue-rotate(125deg) saturate(1.25)'},
+  hacker:   {name:'Hacker',   emoji:'💻', say:'Hacker mood on boss! System hack mode me.', c1:'#02170a', c2:'#010604', f:'hue-rotate(-60deg) saturate(1.5)'},
+  sleepy:   {name:'Sleepy',   emoji:'😴', say:'Sleepy mood on boss. Aankhein bhaari ho rahi hain.', c1:'#120a24', c2:'#05030a', f:'hue-rotate(75deg) brightness(.82)'}
+};
+var j2_mood = 'normal';
+function j2_moodWord(low){
+  if (/(danger|khatra|khatre|red alert|lal mood|laal mood|alert mood)/.test(low)) return 'danger';
+  if (/(gussa|gusse|angry|naraz)/.test(low)) return 'angry';
+  if (/(romantic|romance|pyaar|pyar|ishq|love mood)/.test(low)) return 'romantic';
+  if (/(hacker|hack mood|matrix)/.test(low)) return 'hacker';
+  if (/(sleepy|neend|nind|thak gaya)/.test(low)) return 'sleepy';
+  if (/(happy|khush|masti|party mood)/.test(low)) return 'happy';
+  if (/(sad|dukhi|udaas|udas)/.test(low)) return 'sad';
+  if (/(normal mood|mood normal|mood reset|mood band|normal ho ja)/.test(low)) return 'normal';
+  return '';
+}
+function j2_sys(){
+  return SYS + ' IMPORTANT: Tera naam JARVIS hai aur tujhe "Durga" ne banaya hai. Jab bhi koi poochhe tumhe kisne banaya, to garv se bolo ki Durga ne tumhe banaya hai. '
+   + 'Tum alag-alag mood me aa sakte ho: normal, danger, angry, happy, sad, romantic, hacker, sleepy. '
+   + 'Jab boss mood badalne ko kahe ya baat danger wali ho, to jawab ke bilkul shuru me [MOOD:moodname] likho (sirf ek tag). Normal baat me tag mat lagao. '
+   + 'Danger mood me jawab chhote dhamkane wale style me do par boss ko dar mat, sirf drama.';
+}
+var mstyle = document.createElement('style');
+var mcss = '#app{transition:filter .45s ease}#moodGrid{display:grid;grid-template-columns:1fr 1fr;gap:8px}#moodGrid button{padding:12px 8px;border-radius:12px;font-size:13px;color:#fff;border:1px solid rgba(255,255,255,.25);font-weight:600}#moodGrid button.cur{outline:2px solid #fff}';
+for (var mk in J2_MOODS){
+  if (mk === 'normal') continue;
+  var md = J2_MOODS[mk];
+  mcss += 'body[data-mood="' + mk + '"]{background:radial-gradient(circle at 50% 0%,' + md.c1 + ' 0%,' + md.c2 + ' 65%) !important}';
+}
+mcss += 'body[data-mood="danger"] .scene,body[data-mood="angry"] .scene{animation:j2shake .2s infinite}';
+mcss += '@keyframes j2shake{0%{transform:translate(0,0)}25%{transform:translate(1.5px,-1.5px)}50%{transform:translate(-1.5px,1px)}75%{transform:translate(1px,1.5px)}100%{transform:translate(0,0)}}';
+mcss += 'body[data-mood="danger"]::after,body[data-mood="angry"]::after{content:"";position:fixed;inset:0;pointer-events:none;z-index:15;box-shadow:inset 0 0 120px 30px rgba(255,0,0,.4)}';
+mstyle.textContent = mcss;
+document.head.appendChild(mstyle);
+function j2_setMood(m, announce){
+  m = String(m || 'normal').toLowerCase();
+  if (!J2_MOODS[m]) m = 'normal';
+  j2_mood = m;
+  var d = J2_MOODS[m];
+  document.body.setAttribute('data-mood', m);
+  try { localStorage.setItem('jmood', m); } catch(e){}
+  var appEl = $('app');
+  if (appEl) appEl.style.filter = d.f || 'none';
+  var b = document.querySelector('.brand small');
+  if (b) b.textContent = m === 'normal' ? 'AI' : ('AI · ' + d.name.toUpperCase());
+  if (announce) flash(d.emoji + ' Mood: ' + d.name);
+  return m;
+}
+var mbtn = document.createElement('button');
+mbtn.id = 'btnMood';
+mbtn.textContent = '🎭';
+if (hb && !$('btnMood')) hb.insertBefore(mbtn, $('btnVoice') || $('btnSettings'));
+var msheet = document.createElement('div');
+msheet.id = 'moodSheet';
+msheet.className = 'modal hidden';
+msheet.innerHTML = '<div class="sheet"><h2>🎭 MOOD SETTINGS</h2><small>Mood chuno, poori screen ka rang badal jayega.</small><div id="moodGrid"></div><button id="mClose">Band karo</button></div>';
+$('app').appendChild(msheet);
+function j2_fillMood(){
+  var g = $('moodGrid');
+  if (!g) return;
+  g.innerHTML = '';
+  for (var k in J2_MOODS){
+    (function(key){
+      var d = J2_MOODS[key];
+      var b = document.createElement('button');
+      b.textContent = d.emoji + ' ' + d.name;
+      b.style.background = 'linear-gradient(135deg,' + d.c1 + ',' + d.c2 + ')';
+      if (key === j2_mood) b.className = 'cur';
+      b.onclick = function(){
+        j2_setMood(key, true);
+        j2_fillMood();
+        $('moodSheet').classList.add('hidden');
+      };
+      g.appendChild(b);
+    })(k);
+  }
+}
+function openMood(){
+  j2_fillMood();
+  $('moodSheet').classList.remove('hidden');
+}
+$('btnMood').onclick = openMood;
+$('mClose').onclick = function(){ $('moodSheet').classList.add('hidden'); };
+j2_setMood(localStorage.getItem('jmood') || 'normal', false);
+</script>

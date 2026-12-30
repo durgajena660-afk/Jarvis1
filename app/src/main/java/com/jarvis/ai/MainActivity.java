@@ -7,8 +7,13 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
 import android.graphics.Color;
+import android.hardware.camera2.CameraCharacteristics;
+import android.hardware.camera2.CameraManager;
+import android.media.AudioManager;
 import android.net.ConnectivityManager;
 import android.net.NetworkInfo;
 import android.net.Uri;
@@ -17,6 +22,8 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.Vibrator;
+import android.provider.Settings;
 import android.speech.RecognitionListener;
 import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
@@ -31,6 +38,7 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.BufferedReader;
@@ -42,6 +50,7 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 
 public class MainActivity extends Activity {
@@ -52,6 +61,8 @@ public class MainActivity extends Activity {
     private boolean ttsReady = false;
     private boolean wantListen = false;
     private boolean sessionActive = false;
+    private SharedPreferences prefs;
+    private String voicesJson = "[]";
     private final Handler h = new Handler(Looper.getMainLooper());
     private static final int REQ_PERM = 11;
     private static final int REQ_IMG = 22;
@@ -65,6 +76,7 @@ public class MainActivity extends Activity {
         super.onCreate(b);
         getWindow().setStatusBarColor(Color.parseColor("#05070d"));
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        prefs = getSharedPreferences("jarvis", MODE_PRIVATE);
 
         web = new WebView(this);
         web.setBackgroundColor(Color.parseColor("#05070d"));
@@ -128,22 +140,80 @@ public class MainActivity extends Activity {
         tts = new TextToSpeech(this, new TextToSpeech.OnInitListener() {
             public void onInit(int status) {
                 if (status == TextToSpeech.SUCCESS) {
-                    try {
-                        int r = tts.setLanguage(new Locale("en", "IN"));
-                        if (r == TextToSpeech.LANG_MISSING_DATA || r == TextToSpeech.LANG_NOT_SUPPORTED) {
-                            tts.setLanguage(Locale.US);
-                        }
-                        tts.setSpeechRate(0.98f);
-                    } catch (Exception e) {}
                     tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
                         public void onStart(String id) { js("window.onSpeaking && onSpeaking(true)"); }
                         public void onDone(String id) { js("window.onSpeaking && onSpeaking(false)"); js("window.onTtsDone && onTtsDone()"); }
                         public void onError(String id) { js("window.onSpeaking && onSpeaking(false)"); js("window.onTtsDone && onTtsDone()"); }
                     });
                     ttsReady = true;
+                    applyVoice();
+                    voicesJson = buildVoices();
+                    h.postDelayed(new Runnable() { public void run() { voicesJson = buildVoices(); } }, 1800);
                 }
             }
         });
+    }
+
+    private String buildVoices() {
+        JSONArray arr = new JSONArray();
+        try {
+            if (ttsReady) {
+                List<TextToSpeech.Voice> vs = tts.getVoices();
+                if (vs != null) {
+                    for (TextToSpeech.Voice v : vs) {
+                        try {
+                            JSONObject o = new JSONObject();
+                            o.put("name", v.getName());
+                            String loc = v.getLocale() != null ? v.getLocale().toString() : "";
+                            o.put("locale", loc);
+                            String label = loc + " - " + v.getName() + (v.isNetworkConnectionRequired() ? " (net)" : "");
+                            o.put("label", label);
+                            arr.put(o);
+                        } catch (Exception e) {}
+                    }
+                }
+            }
+        } catch (Exception e) {}
+        return arr.toString();
+    }
+
+    private void applyVoice() {
+        if (!ttsReady) return;
+        try {
+            float rate = prefs.getFloat("vrate", 0.98f);
+            float pitch = prefs.getFloat("vpitch", 1.0f);
+            if (rate < 0.3f) rate = 0.3f;
+            if (rate > 2.0f) rate = 2.0f;
+            if (pitch < 0.3f) pitch = 0.3f;
+            if (pitch > 2.5f) pitch = 2.5f;
+            tts.setSpeechRate(rate);
+            tts.setPitch(pitch);
+            String lang = prefs.getString("vlang", "");
+            if (lang != null && lang.length() > 0) {
+                Locale l = Locale.forLanguageTag(lang.replace('_', '-'));
+                int r = tts.setLanguage(l);
+                if (r == TextToSpeech.LANG_MISSING_DATA || r == TextToSpeech.LANG_NOT_SUPPORTED) {
+                    tts.setLanguage(new Locale("en", "IN"));
+                }
+            } else {
+                int r = tts.setLanguage(new Locale("en", "IN"));
+                if (r == TextToSpeech.LANG_MISSING_DATA || r == TextToSpeech.LANG_NOT_SUPPORTED) {
+                    tts.setLanguage(Locale.US);
+                }
+            }
+            String vn = prefs.getString("vname", "");
+            if (vn != null && vn.length() > 0) {
+                List<TextToSpeech.Voice> vs = tts.getVoices();
+                if (vs != null) {
+                    for (TextToSpeech.Voice v : vs) {
+                        if (v.getName().equals(vn)) {
+                            tts.setVoice(v);
+                            break;
+                        }
+                    }
+                }
+            }
+        } catch (Exception e) {}
     }
 
     private void ensureRecognizer() {
@@ -267,6 +337,141 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public void closeApp() {
+            runOnUiThread(new Runnable() {
+                public void run() {
+                    wantListen = false;
+                    sessionActive = false;
+                    h.removeCallbacks(retry);
+                    try { if (ttsReady) tts.stop(); } catch (Exception e) {}
+                    try { if (sr != null) sr.cancel(); } catch (Exception e) {}
+                    finishAndRemoveTask();
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public String getVoices() {
+            return voicesJson;
+        }
+
+        @JavascriptInterface
+        public void setVoice(final String name, final double rate, final double pitch, final String lang) {
+            prefs.edit()
+                .putString("vname", name == null ? "" : name)
+                .putFloat("vrate", (float) rate)
+                .putFloat("vpitch", (float) pitch)
+                .putString("vlang", lang == null ? "" : lang)
+                .apply();
+            runOnUiThread(new Runnable() {
+                public void run() {
+                    applyVoice();
+                    voicesJson = buildVoices();
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void volume(final String action) {
+            runOnUiThread(new Runnable() {
+                public void run() {
+                    try {
+                        AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+                        int max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
+                        int cur = am.getStreamVolume(AudioManager.STREAM_MUSIC);
+                        int step = Math.max(1, max / 10);
+                        int v = cur;
+                        if ("up".equals(action)) v = Math.min(max, cur + step);
+                        else if ("down".equals(action)) v = Math.max(0, cur - step);
+                        else if ("mute".equals(action)) v = 0;
+                        else if ("max".equals(action)) v = max;
+                        am.setStreamVolume(AudioManager.STREAM_MUSIC, v, AudioManager.FLAG_SHOW_UI);
+                    } catch (Exception e) {}
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void torch(final boolean on) {
+            runOnUiThread(new Runnable() {
+                public void run() {
+                    try {
+                        CameraManager cm = (CameraManager) getSystemService(Context.CAMERA_SERVICE);
+                        String[] ids = cm.getCameraIdList();
+                        for (String id : ids) {
+                            Boolean has = cm.getCameraCharacteristics(id).get(CameraCharacteristics.FLASH_INFO_AVAILABLE);
+                            if (has != null && has) {
+                                cm.setTorchMode(id, on);
+                                js("window.onTorch && onTorch(" + (on ? "true" : "false") + ")");
+                                return;
+                            }
+                        }
+                        js("window.onTorch && onTorch(true)");
+                    } catch (Exception e) {
+                        js("window.onTorch && onTorch(false)");
+                    }
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void openSettings(final String which) {
+            runOnUiThread(new Runnable() {
+                public void run() {
+                    try {
+                        String a;
+                        if ("wifi".equals(which)) a = Settings.ACTION_WIFI_SETTINGS;
+                        else if ("bluetooth".equals(which)) a = Settings.ACTION_BLUETOOTH_SETTINGS;
+                        else if ("display".equals(which)) a = Settings.ACTION_DISPLAY_SETTINGS;
+                        else if ("sound".equals(which)) a = Settings.ACTION_SOUND_SETTINGS;
+                        else if ("battery".equals(which)) a = Settings.ACTION_BATTERY_SAVER_SETTINGS;
+                        else a = Settings.ACTION_SETTINGS;
+                        Intent i = new Intent(a);
+                        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                        startActivity(i);
+                    } catch (Exception e) {}
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void call(final String number) {
+            runOnUiThread(new Runnable() {
+                public void run() {
+                    try {
+                        String n = number.replaceAll("[^0-9+]", "");
+                        Intent i = new Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + n));
+                        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                        startActivity(i);
+                    } catch (Exception e) {}
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void sms(final String number, final String body) {
+            runOnUiThread(new Runnable() {
+                public void run() {
+                    try {
+                        String n = number.replaceAll("[^0-9+]", "");
+                        Intent i = new Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:" + n));
+                        if (body != null && body.length() > 0) i.putExtra("sms_body", body);
+                        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                        startActivity(i);
+                    } catch (Exception e) {}
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void vibrate(final int ms) {
+            try {
+                Vibrator v = (Vibrator) getSystemService(Context.VIBRATOR_SERVICE);
+                if (v != null) v.vibrate(Math.max(50, Math.min(ms, 3000)));
+            } catch (Exception e) {}
+        }
+
+        @JavascriptInterface
         public void startListening() {
             runOnUiThread(new Runnable() {
                 public void run() {
@@ -305,28 +510,60 @@ public class MainActivity extends Activity {
         public void openApp(final String name) {
             runOnUiThread(new Runnable() {
                 public void run() {
-                    String n = name.toLowerCase();
-                    String pkg = null;
-                    if (n.contains("youtube")) pkg = "com.google.android.youtube";
-                    else if (n.contains("chrome")) pkg = "com.android.chrome";
-                    else if (n.contains("browser")) pkg = "com.android.chrome";
-                    else if (n.contains("whatsapp")) pkg = "com.whatsapp";
-                    else if (n.contains("instagram")) pkg = "com.instagram.android";
-                    else if (n.contains("facebook")) pkg = "com.facebook.katana";
-                    else if (n.contains("gmail") || n.contains("mail")) pkg = "com.google.android.gm";
-                    else if (n.contains("map")) pkg = "com.google.android.apps.maps";
-                    else if (n.contains("camera")) pkg = "com.android.camera";
-                    else if (n.contains("setting")) pkg = "com.android.settings";
-                    else if (n.contains("play store") || n.contains("playstore")) pkg = "com.android.vending";
-                    else if (n.contains("spotify")) pkg = "com.spotify.music";
-                    else if (n.contains("telegram")) pkg = "org.telegram.messenger";
+                    String n = name.toLowerCase().trim();
+                    if (n.contains("photo")) n = "camera";
                     boolean ok = false;
-                    if (pkg != null) {
-                        Intent i = getPackageManager().getLaunchIntentForPackage(pkg);
-                        if (i != null) {
-                            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                            startActivity(i);
-                            ok = true;
+                    try {
+                        Intent q = new Intent(Intent.ACTION_MAIN);
+                        q.addCategory(Intent.CATEGORY_LAUNCHER);
+                        List<ResolveInfo> list = getPackageManager().queryIntentActivities(q, 0);
+                        String bestPkg = null;
+                        for (ResolveInfo ri : list) {
+                            String label = String.valueOf(ri.loadLabel(getPackageManager())).toLowerCase();
+                            String pn = ri.activityInfo.packageName.toLowerCase();
+                            if (label.equals(n) || label.contains(n) || pn.contains(n)) {
+                                bestPkg = ri.activityInfo.packageName;
+                                if (label.equals(n)) break;
+                            }
+                        }
+                        if (bestPkg != null) {
+                            Intent i = getPackageManager().getLaunchIntentForPackage(bestPkg);
+                            if (i != null) {
+                                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                                startActivity(i);
+                                ok = true;
+                            }
+                        }
+                    } catch (Exception e) {}
+                    if (!ok) {
+                        String pkg = null;
+                        String m = n.replaceAll("\\s+", "");
+                        if (m.contains("youtube")) pkg = "com.google.android.youtube";
+                        else if (m.contains("chrome")) pkg = "com.android.chrome";
+                        else if (m.contains("browser")) pkg = "com.android.chrome";
+                        else if (m.contains("whatsapp")) pkg = "com.whatsapp";
+                        else if (m.contains("instagram")) pkg = "com.instagram.android";
+                        else if (m.contains("facebook")) pkg = "com.facebook.katana";
+                        else if (m.contains("gmail") || m.contains("mail")) pkg = "com.google.android.gm";
+                        else if (m.contains("map")) pkg = "com.google.android.apps.maps";
+                        else if (m.contains("camera")) pkg = "com.android.camera";
+                        else if (m.contains("setting")) pkg = "com.android.settings";
+                        else if (m.contains("playstore") || m.contains("play")) pkg = "com.android.vending";
+                        else if (m.contains("spotify")) pkg = "com.spotify.music";
+                        else if (m.contains("telegram")) pkg = "org.telegram.messenger";
+                        else if (m.contains("calculator")) pkg = "com.google.android.calculator";
+                        else if (m.contains("clock") || m.contains("alarm")) pkg = "com.google.android.deskclock";
+                        else if (m.contains("contact")) pkg = "com.google.android.contacts";
+                        else if (m.contains("phone") || m.contains("dialer")) pkg = "com.google.android.dialer";
+                        if (pkg != null) {
+                            try {
+                                Intent i = getPackageManager().getLaunchIntentForPackage(pkg);
+                                if (i != null) {
+                                    i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                                    startActivity(i);
+                                    ok = true;
+                                }
+                            } catch (Exception e) {}
                         }
                     }
                     js("window.onAppResult && onAppResult(" + JSONObject.quote(name) + "," + (ok ? "true" : "false") + ")");
