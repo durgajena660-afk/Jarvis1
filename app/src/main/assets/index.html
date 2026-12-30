@@ -1,17 +1,486 @@
 <!DOCTYPE html>
 <html>
 <head>
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>JARVIS AI</title>
 <style>
-  body { margin:0; background:#05080f; color:#39d7ff; font-family:sans-serif;
-         display:flex; flex-direction:column; align-items:center;
-         justify-content:center; height:100vh; }
-  h1 { letter-spacing:4px; }
-  p { color:#9fd9e8; }
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:#05070d;color:#dbeafe;font-family:'Segoe UI',system-ui,-apple-system,Roboto,sans-serif;overflow:hidden}
+body{background:radial-gradient(circle at 50% 0%,#0b1b33 0%,#05070d 60%)}
+#app{display:flex;flex-direction:column;height:100dvh;max-width:720px;margin:0 auto;padding:8px 10px 6px;position:relative}
+header{display:flex;align-items:center;justify-content:space-between;padding:4px 6px}
+.brand{font-weight:700;letter-spacing:3px;font-size:18px;color:#67e8f9;text-shadow:0 0 12px #0891b2}
+.brand small{font-size:10px;color:#38bdf8;letter-spacing:2px}
+.brand .dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#22d3ee;box-shadow:0 0 10px #22d3ee;margin-right:6px;animation:pulse 1.6s infinite}
+.hbtns button{background:rgba(34,211,238,.08);border:1px solid rgba(34,211,238,.25);color:#a5f3fc;width:38px;height:38px;border-radius:12px;font-size:17px;margin-left:6px}
+#stage{display:flex;flex-direction:column;align-items:center;padding:2px 0 4px}
+.scene{position:relative;width:200px;height:210px;perspective:700px}
+.ring{position:absolute;left:50%;top:48%;border-radius:50%;border:1px solid rgba(34,211,238,.35);transform:translate(-50%,-50%) rotateX(68deg)}
+.r1{width:190px;height:190px;animation:spin 9s linear infinite}
+.r2{width:150px;height:150px;border-color:rgba(59,130,246,.4);animation:spin 6s linear infinite reverse}
+.r3{width:110px;height:110px;border-style:dashed;border-color:rgba(103,232,249,.5);animation:spin 4s linear infinite}
+@keyframes spin{to{transform:translate(-50%,-50%) rotateX(68deg) rotateZ(360deg)}}
+.bot{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);transform-style:preserve-3d;animation:float 4s ease-in-out infinite}
+@keyframes float{0%,100%{transform:translate(-50%,-50%) translateY(0)}50%{transform:translate(-50%,-50%) translateY(-7px)}}
+.head{width:112px;height:88px;border-radius:28px;background:linear-gradient(145deg,#1e293b,#0f172a 60%,#1e3a5f);border:1px solid rgba(103,232,249,.5);box-shadow:0 0 30px rgba(34,211,238,.35),inset 0 0 18px rgba(34,211,238,.18);transform:rotateY(-10deg) rotateX(6deg);position:relative}
+.visor{margin:20px auto 0;width:84px;height:30px;border-radius:16px;background:#020617;border:1px solid rgba(34,211,238,.35);display:flex;align-items:center;justify-content:center;gap:18px;box-shadow:inset 0 0 12px rgba(34,211,238,.35)}
+.eye{width:14px;height:14px;border-radius:50%;background:#22d3ee;box-shadow:0 0 12px #22d3ee,0 0 26px #06b6d4;animation:blink 4.5s infinite}
+@keyframes blink{0%,92%,100%{transform:scaleY(1)}95%{transform:scaleY(.1)}}
+.mouth{margin:7px auto 0;display:flex;gap:4px;justify-content:center;height:12px;align-items:center}
+.mouth span{width:4px;height:4px;border-radius:4px;background:#38bdf8;box-shadow:0 0 6px #38bdf8}
+.talking .mouth span{animation:talk .35s infinite alternate}
+.talking .mouth span:nth-child(2){animation-delay:.08s}
+.talking .mouth span:nth-child(3){animation-delay:.16s}
+.talking .mouth span:nth-child(4){animation-delay:.05s}
+.talking .mouth span:nth-child(5){animation-delay:.12s}
+@keyframes talk{from{height:3px}to{height:12px}}
+.talking .head{animation:nod .5s infinite alternate}
+@keyframes nod{from{transform:rotateY(-10deg) rotateX(6deg)}to{transform:rotateY(10deg) rotateX(-2deg) translateY(1px)}}
+.body{width:96px;height:54px;margin:-4px auto 0;border-radius:26px 26px 18px 18px;background:linear-gradient(160deg,#1e293b,#0b1220);border:1px solid rgba(59,130,246,.4);box-shadow:0 0 26px rgba(59,130,246,.3);display:flex;align-items:center;justify-content:center}
+.core{width:18px;height:18px;border-radius:50%;background:radial-gradient(circle,#a5f3fc,#06b6d4);box-shadow:0 0 16px #22d3ee;animation:pulse 2s infinite}
+@keyframes pulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.65;transform:scale(.88)}}
+#status{margin-top:2px;font-size:13px;color:#7dd3fc;letter-spacing:.5px;min-height:18px}
+.wave{display:flex;gap:3px;height:16px;align-items:center;opacity:0;transition:opacity .2s}
+.wave.on{opacity:1}
+.wave i{width:3px;height:4px;background:#22d3ee;border-radius:3px;animation:wv .8s infinite ease-in-out}
+.wave i:nth-child(2){animation-delay:.1s}.wave i:nth-child(3){animation-delay:.2s}.wave i:nth-child(4){animation-delay:.3s}.wave i:nth-child(5){animation-delay:.15s}.wave i:nth-child(6){animation-delay:.25s}.wave i:nth-child(7){animation-delay:.05s}
+@keyframes wv{0%,100%{height:4px}50%{height:16px}}
+#chat{flex:1;overflow-y:auto;padding:8px 2px;display:flex;flex-direction:column;gap:8px;scrollbar-width:none}
+#chat::-webkit-scrollbar{display:none}
+.msg{max-width:92%;display:flex;flex-direction:column;gap:2px}
+.msg.user{align-self:flex-end;align-items:flex-end}
+.msg.bot{align-self:flex-start}
+.who{font-size:10px;letter-spacing:1px;color:#64748b;text-transform:uppercase;padding:0 4px}
+.bubble{padding:9px 12px;border-radius:14px;font-size:14px;line-height:1.45;word-break:break-word;white-space:normal}
+.msg.user .bubble{background:linear-gradient(135deg,#0e7490,#075985);color:#e0f2fe;border-top-right-radius:4px;border:1px solid rgba(34,211,238,.35)}
+.msg.bot .bubble{background:rgba(15,23,42,.85);border:1px solid rgba(59,130,246,.25);color:#dbeafe;border-top-left-radius:4px}
+.bubble code{background:rgba(34,211,238,.12);padding:1px 5px;border-radius:5px;font-family:monospace;font-size:12.5px;color:#a5f3fc}
+.bubble pre{position:relative;background:#020617;border:1px solid rgba(34,211,238,.25);border-radius:10px;padding:10px;margin:6px 0;overflow-x:auto;font-size:12px;line-height:1.45}
+.bubble pre code{background:none;padding:0;color:#e2e8f0;font-family:monospace;white-space:pre}
+.copyc{background:rgba(34,211,238,.15);border:1px solid rgba(34,211,238,.4);color:#a5f3fc;border-radius:6px;font-size:11px;padding:2px 7px;cursor:pointer}
+pre .copyc{position:absolute;top:6px;right:6px}
+.bubble .lnk{color:#67e8f9;text-decoration:underline;word-break:break-all}
+#chips{display:flex;gap:6px;overflow-x:auto;padding:4px 0;scrollbar-width:none}
+#chips::-webkit-scrollbar{display:none}
+#chips button{white-space:nowrap;background:rgba(15,23,42,.9);border:1px solid rgba(34,211,238,.25);color:#bae6fd;font-size:12px;padding:6px 11px;border-radius:20px}
+footer{display:flex;gap:6px;align-items:center;padding:4px 0 2px}
+#txt{flex:1;min-width:0;background:rgba(15,23,42,.95);border:1px solid rgba(34,211,238,.3);color:#e0f2fe;border-radius:22px;padding:11px 14px;font-size:14px;outline:none}
+#txt::placeholder{color:#64748b}
+footer button{width:44px;height:44px;border-radius:50%;border:1px solid rgba(34,211,238,.35);background:rgba(15,23,42,.95);color:#a5f3fc;font-size:17px;flex:none}
+footer button.mic.on{background:linear-gradient(135deg,#0891b2,#2563eb);color:#fff;box-shadow:0 0 18px #0891b2;animation:pulse 1.4s infinite}
+#imgChip{position:fixed;bottom:64px;left:50%;transform:translateX(-50%);background:#0f172a;border:1px solid rgba(34,211,238,.4);color:#a5f3fc;font-size:12px;padding:5px 10px;border-radius:20px;display:flex;gap:8px;align-items:center;z-index:5}
+#imgChip button{background:none;border:none;color:#f87171;font-size:13px}
+.hidden{display:none !important}
+.modal{position:fixed;inset:0;background:rgba(2,6,23,.8);backdrop-filter:blur(4px);display:flex;align-items:flex-end;justify-content:center;z-index:20}
+.sheet{width:100%;max-width:720px;max-height:88dvh;overflow-y:auto;background:#0b1324;border:1px solid rgba(34,211,238,.3);border-radius:20px 20px 0 0;padding:16px 16px 22px;display:flex;flex-direction:column;gap:10px}
+.sheet h2{margin:0 0 4px;font-size:16px;color:#67e8f9;letter-spacing:1px}
+.sheet label{display:flex;flex-direction:column;gap:5px;font-size:12px;color:#93c5fd}
+.sheet label.row{flex-direction:row;align-items:center;gap:8px;font-size:13px;color:#dbeafe}
+.sheet input:not([type=checkbox]){background:#020617;border:1px solid rgba(34,211,238,.3);color:#e0f2fe;border-radius:10px;padding:10px 12px;font-size:14px;outline:none}
+.sheet small{color:#64748b;font-size:11px;margin-top:-4px}
+.sheet button{border-radius:12px;padding:11px;font-size:14px;border:1px solid rgba(34,211,238,.35);background:rgba(15,23,42,.95);color:#bae6fd}
+.sheet button.primary{background:linear-gradient(135deg,#0891b2,#2563eb);color:#fff;border:none;font-weight:600}
+#toast{position:fixed;top:14px;left:50%;transform:translate(-50%,-60px);background:#0e7490;color:#fff;font-size:12px;padding:8px 14px;border-radius:20px;transition:transform .25s;z-index:50;pointer-events:none}
+#toast.on{transform:translate(-50%,0)}
 </style>
 </head>
 <body>
-  <h1>JARVIS AI</h1>
-  <p>Ready, sir.</p>
+<div id="app">
+  <header>
+    <div class="brand"><span class="dot"></span>JARVIS <small>AI</small></div>
+    <div class="hbtns">
+      <button id="btnSettings">⚙</button>
+    </div>
+  </header>
+  <section id="stage">
+    <div class="scene" id="scene">
+      <div class="ring r1"></div>
+      <div class="ring r2"></div>
+      <div class="ring r3"></div>
+      <div class="bot">
+        <div class="head">
+          <div class="visor">
+            <div class="eye"></div>
+            <div class="eye"></div>
+          </div>
+          <div class="mouth"><span></span><span></span><span></span><span></span><span></span></div>
+        </div>
+        <div class="body"><div class="core"></div></div>
+      </div>
+    </div>
+    <div id="status">Ready, sir.</div>
+    <div class="wave" id="wave"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+  </section>
+  <section id="chat"></section>
+  <div id="chips">
+    <button data-cmd="open youtube">▶ YouTube</button>
+    <button data-cmd="open chrome">🌐 Browser</button>
+    <button data-cmd="screen info">📱 Screen info</button>
+    <button data-cmd="time">🕒 Time</button>
+    <button data-cmd="battery">🔋 Battery</button>
+  </div>
+  <footer>
+    <button id="btnMic" class="mic">🎤</button>
+    <input id="txt" placeholder="Boss, kuch bolo ya likho..." autocomplete="off">
+    <button id="btnPhoto">📷</button>
+    <button id="btnSend">➤</button>
+  </footer>
+  <div id="imgChip" class="hidden">🖼️ <span>Photo attached</span><button id="removeImg">✕</button></div>
+  <div id="settings" class="modal hidden">
+    <div class="sheet">
+      <h2>⚙ JARVIS SETTINGS</h2>
+      <label>Gemini API Key
+        <input id="setKey" type="password" placeholder="AIza...">
+      </label>
+      <small>Key yahan se lo: aistudio.google.com/apikey (free). Key sirf tumhare phone me save hoti hai.</small>
+      <label>Model
+        <input id="setModel" value="gemini-2.5-flash">
+      </label>
+      <label>Wake word
+        <input id="setWake" value="yes boss">
+      </label>
+      <label class="row"><input id="setVoice" type="checkbox" checked> Voice reply (bolkar jawab do)</label>
+      <label class="row"><input id="setAuto" type="checkbox" checked> Jawab ke baad wapas suno</label>
+      <label class="row"><input id="setNotif" type="checkbox" checked> Notification me reply dikhao</label>
+      <button id="saveSettings" class="primary">Save karo</button>
+      <button id="clearChat">Chat clear karo</button>
+      <button id="closeSettings">Band karo</button>
+    </div>
+  </div>
+  <div id="toast"></div>
+</div>
+<script>
+var $ = function(id){ return document.getElementById(id); };
+var cfg = {
+  key: localStorage.getItem('jkey') || '',
+  model: localStorage.getItem('jmodel') || 'gemini-2.5-flash',
+  wake: localStorage.getItem('jwake') || 'yes boss',
+  voice: localStorage.getItem('jvoice') !== '0',
+  auto: localStorage.getItem('jauto') !== '0',
+  notif: localStorage.getItem('jnotif') !== '0'
+};
+var micOn = false, busy = false, lastHeard = '', lastHeardAt = 0, lastSent = '', lastSentAt = 0;
+var pendingImg = null, history = [], reqN = 0, codeStore = {};
+
+function esc(s){
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+function render(text){
+  var parts = String(text).split(/```/);
+  var html = '';
+  for (var i = 0; i < parts.length; i++){
+    if (i % 2 === 1){
+      var code = parts[i].replace(/^[a-zA-Z0-9_+-]*\n/, '');
+      var id = 'c' + (++reqN);
+      codeStore[id] = code;
+      html += '<pre><button class="copyc" data-id="' + id + '">Copy</button><code>' + esc(code) + '</code></pre>';
+    } else {
+      var t = esc(parts[i]);
+      t = t.replace(/`([^`\n]+)`/g, '<code>$1</code>');
+      t = t.replace(/(https?:\/\/[^\s<]+)/g, function(u){
+        return '<a class="lnk" href="#" data-url="' + u + '">' + u + '</a><button class="copyc" data-copy="' + u + '">📋</button>';
+      });
+      t = t.replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>');
+      t = t.replace(/\n/g, '<br>');
+      html += t;
+    }
+  }
+  return html;
+}
+function addMsg(who, text, cls){
+  var d = document.createElement('div');
+  d.className = 'msg ' + cls;
+  d.innerHTML = '<span class="who">' + esc(who) + '</span><div class="bubble">' + render(text) + '</div>';
+  $('chat').appendChild(d);
+  $('chat').scrollTop = $('chat').scrollHeight;
+}
+function setStatus(s){ $('status').textContent = s; }
+function flash(s){
+  var t = $('toast');
+  t.textContent = s;
+  t.classList.add('on');
+  clearTimeout(t._h);
+  t._h = setTimeout(function(){ t.classList.remove('on'); }, 1600);
+}
+
+var SYS = 'You are JARVIS, the personal AI assistant of "Boss". You are loyal, smart, friendly and a little witty. '
+ + 'Always reply in Hinglish (Roman Hindi + English) with short, clear sentences (max 4-5 lines unless Boss asks for detail). '
+ + 'You are a perfect coding expert: when Boss asks for code, give complete working code in one code block with no placeholders, then a short explanation. '
+ + 'If Boss asks to open an app or website, say you are opening it. Never invent phone data you do not have. '
+ + 'Boss phone info: ' + (typeof Android !== 'undefined' && Android.getInfo ? Android.getInfo() : 'unknown');
+
+function speak(text){
+  if (!cfg.voice) return;
+  var t = String(text).replace(/```[\s\S]*?```/g, ' code block ').replace(/[*#`_>]/g, '').replace(/https?:\/\/\S+/g, ' link ');
+  t = t.replace(/\s+/g, ' ').trim().slice(0, 900);
+  if (t && typeof Android !== 'undefined' && Android.speak) Android.speak(t);
+}
+function notify(text){
+  if (!cfg.notif) return;
+  var t = String(text).replace(/```[\s\S]*?```/g, '[code]').replace(/[*#`_>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 180);
+  if (t && typeof Android !== 'undefined' && Android.notifyMe) Android.notifyMe('JARVIS', t);
+}
+function listenAgain(){
+  if (!micOn || busy) return;
+  if (!cfg.auto){ setMic(false); return; }
+  setStatus('Sun raha hoon...');
+  $('wave').classList.add('on');
+  if (Android.startListening) Android.startListening();
+}
+var ttsDone = false, ttsFallback = null;
+function botSay(text){
+  addMsg('JARVIS', text, 'bot');
+  setStatus('Bol raha hoon...');
+  if (Android.stopListening) Android.stopListening();
+  notify(text);
+  var after = function(){
+    clearTimeout(ttsFallback);
+    ttsFallback = null;
+    if (micOn && cfg.auto) listenAgain();
+    else { setStatus('Ready, sir.'); $('wave').classList.remove('on'); }
+  };
+  if (cfg.voice && typeof Android !== 'undefined' && Android.speak){
+    ttsDone = false;
+    ttsFallback = setTimeout(function(){ if (!ttsDone){ ttsDone = true; after(); } }, Math.min(20000, 2500 + String(text).length * 80));
+    window._afterSpeech = function(){ if (!ttsDone){ ttsDone = true; after(); } };
+    speak(text);
+  } else {
+    setTimeout(after, 300);
+  }
+}
+function getInfoObj(){
+  try { return JSON.parse(Android.getInfo()); } catch(e){ return {}; }
+}
+function localCommand(text){
+  var low = text.toLowerCase();
+  if (/^(stop|chup|band karo|ruko|shant)/.test(low)){
+    if (Android.stopSpeak) Android.stopSpeak();
+    if (Android.stopListening) Android.stopListening();
+    micOn = false;
+    $('btnMic').classList.remove('on');
+    $('wave').classList.remove('on');
+    setStatus('Ready, sir.');
+    return true;
+  }
+  var m = low.match(/^(open|kholo|khol do|chalu karo|start)\s+(.+)$/);
+  if (m){
+    var app = m[2].replace(/\s*(app|application)\s*$/,'').trim();
+    botSay('Theek hai boss, ' + app + ' khol raha hoon.');
+    setStatus('Opening ' + app + '...');
+    if (Android.openApp) Android.openApp(app);
+    return true;
+  }
+  if (/(time|samay|kitne baje)/.test(low)){
+    var info = getInfoObj();
+    botSay('Boss, abhi ' + new Date().toLocaleTimeString() + ' baje hain. Battery ' + (info.battery || 'pata nahi') + ' hai.');
+    return true;
+  }
+  if (/battery|charge/.test(low)){
+    var info2 = getInfoObj();
+    botSay('Boss, battery ' + (info2.battery || 'pata nahi') + ' hai.');
+    return true;
+  }
+  if (/mera phone|phone info|screen info|screen ki jankari|screen ki puri jankari|device info/.test(low)){
+    var info3 = getInfoObj();
+    botSay('Boss, phone: ' + (info3.model||'?') + ', Android ' + (info3.android||'?') + ', screen ' + (info3.screen||'?') + ', battery ' + (info3.battery||'?') + ', network ' + (info3.network||'?') + '.');
+    return true;
+  }
+  if (/^(search|google|dhundo)\s+(.+)$/.test(low)){
+    var q = text.replace(/^(search|google|dhundo)\s+/i, '');
+    botSay('Google pe search kar raha hoon: ' + q);
+    if (Android.openUrl) Android.openUrl('https://www.google.com/search?q=' + encodeURIComponent(q));
+    return true;
+  }
+  return false;
+}
+function askAI(text, img){
+  if (!cfg.key){
+    botSay('Boss, pehle settings me Gemini API key daalo. Phir main puri tarah kaam karunga.');
+    openSettings();
+    return;
+  }
+  setStatus('Soch raha hoon...');
+  busy = true;
+  $('wave').classList.add('on');
+  var parts = [{text: text}];
+  if (img) parts.push({inline_data:{mime_type: img.mime, data: img.data}});
+  var contents = history.slice(-12).concat([{role:'user', parts: parts}]);
+  history.push({role:'user', parts:[{text: text}]});
+  var body = {
+    system_instruction: {parts:[{text: SYS}]},
+    contents: contents,
+    generationConfig: {temperature: 0.8, maxOutputTokens: 1500}
+  };
+  var id = 'r' + (++reqN);
+  if (typeof Android !== 'undefined' && Android.askGemini){
+    Android.askGemini(cfg.key, cfg.model, JSON.stringify(body), id);
+  } else {
+    busy = false;
+    botSay('App bridge nahi mila.');
+  }
+}
+function handleUser(text){
+  text = String(text || '').trim();
+  if (busy) return;
+  var now = Date.now();
+  if (text && text.toLowerCase() === lastSent && now - lastSentAt < 1500) return;
+  lastSent = text.toLowerCase();
+  lastSentAt = now;
+  var img = pendingImg;
+  clearImg();
+  if (!text && !img) return;
+  addMsg('You', text || 'Ye photo dekho aur batao isme kya hai.', 'user');
+  if (img){
+    askAI(text || 'Is photo ko dekho aur detail me batao isme kya hai. Hinglish me jawab do.', img);
+    return;
+  }
+  if (localCommand(text)) return;
+  askAI(text, null);
+}
+function clearImg(){
+  pendingImg = null;
+  $('imgChip').classList.add('hidden');
+}
+function setMic(on){
+  micOn = !!on;
+  $('btnMic').classList.toggle('on', micOn);
+  $('wave').classList.toggle('on', micOn);
+  if (micOn){
+    setStatus('Sun raha hoon...');
+    if (Android.startListening) Android.startListening();
+  } else {
+    if (Android.stopListening) Android.stopListening();
+    if (Android.stopSpeak) Android.stopSpeak();
+    setStatus('Ready, sir.');
+  }
+}
+$('btnMic').onclick = function(){
+  if (micOn){ setMic(false); return; }
+  setMic(true);
+  if (cfg.voice && Android.speak) Android.speak('Yes boss, boliye.');
+};
+window.onSpeech = function(text){
+  text = String(text || '').trim();
+  if (!text || busy) return;
+  var low = text.toLowerCase();
+  var now = Date.now();
+  if (low === lastHeard && now - lastHeardAt < 2500) return;
+  lastHeard = low;
+  lastHeardAt = now;
+  var wake = (cfg.wake || '').toLowerCase();
+  if (wake && low.indexOf(wake) >= 0){
+    var rest = low.replace(wake, '').replace(/^[,.!?\s]+/, '').trim();
+    if (!rest){
+      addMsg('You', text, 'user');
+      botSay('Yes boss, boliye.');
+      return;
+    }
+    text = text.replace(new RegExp(wake, 'i'), '').replace(/^[,.!?\s]+/, '').trim();
+  }
+  handleUser(text);
+};
+window.onSpeechError = function(msg){ if (msg) flash(msg); };
+window.onSpeaking = function(on){ $('scene').classList.toggle('talking', !!on); };
+window.onTtsDone = function(){ if (window._afterSpeech) window._afterSpeech(); };
+window.onCopied = function(){ flash('Copy ho gaya boss'); };
+window.onAppResult = function(name, ok){
+  if (!ok){
+    flash(name + ' nahi mila, browser me dhundh raha hoon');
+    if (Android.openUrl) Android.openUrl('https://www.google.com/search?q=' + encodeURIComponent(name + ' app'));
+  }
+};
+window.onImage = function(mime, b64){
+  pendingImg = {mime: mime, data: b64};
+  $('imgChip').classList.remove('hidden');
+  flash('Photo lag gayi boss, ab sawal bhejo');
+};
+window.onImageError = function(msg){ flash(msg || 'Photo nahi mili'); };
+window.onGemini = function(id, ok, raw){
+  busy = false;
+  $('wave').classList.remove('on');
+  var txt = '';
+  try {
+    var j = JSON.parse(raw);
+    if (ok && j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts){
+      txt = j.candidates[0].content.parts.map(function(p){ return p.text || ''; }).join('').trim();
+    }
+    if (!txt){
+      var msg = (j.error && j.error.message) ? j.error.message : 'koi jawab nahi mila';
+      if (/API key not valid|API_KEY_INVALID/i.test(msg)) msg = 'API key galat hai. Settings me sahi key daalo.';
+      else if (/quota|rate limit/i.test(msg)) msg = 'Limit puri ho gayi, thodi der baad try karo.';
+      txt = 'Error: ' + msg;
+    }
+  } catch(e){ txt = 'Error: jawab padh nahi paya.'; }
+  history.push({role:'model', parts:[{text: txt}]});
+  if (history.length > 16) history = history.slice(-16);
+  botSay(txt);
+};
+function openSettings(){
+  $('setKey').value = cfg.key;
+  $('setModel').value = cfg.model;
+  $('setWake').value = cfg.wake;
+  $('setVoice').checked = cfg.voice;
+  $('setAuto').checked = cfg.auto;
+  $('setNotif').checked = cfg.notif;
+  $('settings').classList.remove('hidden');
+}
+$('btnSettings').onclick = openSettings;
+$('closeSettings').onclick = function(){ $('settings').classList.add('hidden'); };
+$('saveSettings').onclick = function(){
+  cfg.key = $('setKey').value.trim();
+  cfg.model = $('setModel').value.trim() || 'gemini-2.5-flash';
+  cfg.wake = $('setWake').value.trim();
+  cfg.voice = $('setVoice').checked;
+  cfg.auto = $('setAuto').checked;
+  cfg.notif = $('setNotif').checked;
+  localStorage.setItem('jkey', cfg.key);
+  localStorage.setItem('jmodel', cfg.model);
+  localStorage.setItem('jwake', cfg.wake);
+  localStorage.setItem('jvoice', cfg.voice ? '1' : '0');
+  localStorage.setItem('jauto', cfg.auto ? '1' : '0');
+  localStorage.setItem('jnotif', cfg.notif ? '1' : '0');
+  $('settings').classList.add('hidden');
+  flash('Settings save ho gayi boss');
+};
+$('clearChat').onclick = function(){
+  history = [];
+  $('chat').innerHTML = '';
+  $('settings').classList.add('hidden');
+  flash('Chat clear');
+};
+$('chat').addEventListener('click', function(e){
+  var t = e.target;
+  if (!t || !t.dataset) return;
+  if (t.classList.contains('copyc')){
+    var txt = t.dataset.copy || '';
+    if (t.dataset.id) txt = codeStore[t.dataset.id] || '';
+    if (Android.copyText) Android.copyText(txt);
+    t.textContent = '✓';
+    var old = t.dataset.id ? 'Copy' : '📋';
+    setTimeout(function(){ t.textContent = old; }, 1200);
+  }
+  if (t.classList.contains('lnk')){
+    e.preventDefault();
+    if (Android.openUrl) Android.openUrl(t.dataset.url);
+  }
+});
+function sendText(){
+  var v = $('txt').value.trim();
+  if (!v && !pendingImg) return;
+  $('txt').value = '';
+  if (Android.stopSpeak) Android.stopSpeak();
+  handleUser(v);
+}
+$('btnSend').onclick = sendText;
+$('txt').addEventListener('keydown', function(e){ if (e.key === 'Enter') sendText(); });
+$('btnPhoto').onclick = function(){ if (Android.pickImage) Android.pickImage(); else flash('Photo only app me'); };
+$('removeImg').onclick = function(){ clearImg(); };
+var chips = document.querySelectorAll('#chips button');
+for (var i = 0; i < chips.length; i++){
+  chips[i].onclick = function(){ handleUser(this.dataset.cmd); };
+}
+addMsg('JARVIS', 'JARVIS online. Ready, sir. Mic dabao aur bolo — ya settings me Gemini API key daalo.', 'bot');
+</script>
 </body>
 </html>
