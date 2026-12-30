@@ -29,6 +29,7 @@ import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
 import android.speech.tts.TextToSpeech;
 import android.speech.tts.UtteranceProgressListener;
+import android.speech.tts.Voice;
 import android.util.Base64;
 import android.util.DisplayMetrics;
 import android.view.WindowManager;
@@ -158,9 +159,9 @@ public class MainActivity extends Activity {
         JSONArray arr = new JSONArray();
         try {
             if (ttsReady) {
-                List<TextToSpeech.Voice> vs = tts.getVoices();
+                List<Voice> vs = tts.getVoices();
                 if (vs != null) {
-                    for (TextToSpeech.Voice v : vs) {
+                    for (Voice v : vs) {
                         try {
                             JSONObject o = new JSONObject();
                             o.put("name", v.getName());
@@ -203,9 +204,9 @@ public class MainActivity extends Activity {
             }
             String vn = prefs.getString("vname", "");
             if (vn != null && vn.length() > 0) {
-                List<TextToSpeech.Voice> vs = tts.getVoices();
+                List<Voice> vs = tts.getVoices();
                 if (vs != null) {
-                    for (TextToSpeech.Voice v : vs) {
+                    for (Voice v : vs) {
                         if (v.getName().equals(vn)) {
                             tts.setVoice(v);
                             break;
